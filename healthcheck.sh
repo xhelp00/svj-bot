@@ -65,6 +65,17 @@ if [ "${gem:-0}" -ge "$GEMINI_TOLERANCE" ]; then
   problems+=("Gemini vrací chyby — $gem za posledních $WINDOW.")
 fi
 
+# --- did loading the documents from Drive fail? ---
+# No tolerance here, unlike Gemini: the reload runs once or twice a day, so
+# three failures could never accumulate inside one window. This is the quiet
+# failure mode — with an empty knowledge base the bot keeps answering, it just
+# says everything is not in the documents, and nothing looks broken.
+drive=$(docker compose logs python-api --since "$WINDOW" 2>/dev/null \
+        | grep -cE "\[ERROR\] drive_loader|No documents found")
+if [ "${drive:-0}" -gt 0 ]; then
+  problems+=("Načtení dokumentů z Drive selhalo — bot může běžet s prázdnou znalostní bází.")
+fi
+
 # --- compare with the previous run; notify only on a change ---
 if [ "${#problems[@]}" -eq 0 ]; then
   status="OK"
