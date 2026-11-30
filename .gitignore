@@ -4,5 +4,6 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+.idea/
 node_modules/
 whatsapp-bridge/package.json.bak

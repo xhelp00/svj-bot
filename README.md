@@ -38,6 +38,7 @@ The Node.js bridge forwards messages to the Python API over localhost. The Pytho
 | `docker-compose.yml` | Orchestrates both services |
 | `whatsapp-bridge/index.js` | WhatsApp Web client (Node.js) |
 | `whatsapp-bridge/Dockerfile` | Node.js + Chromium container |
+| `healthcheck.sh` | Cron watchdog — alerts via ntfy.sh when the bot stops working |
 
 ## Features
 
@@ -61,6 +62,7 @@ The Node.js bridge forwards messages to the Python API over localhost. The Pytho
 - **Proactive messaging** — bridge exposes `/send` endpoint for bot-initiated DMs (used by fact-check)
 - **Sender blocklist** — specific phone numbers can be blocked from triggering any bot response
 - **Dozzle** — lightweight Docker log viewer accessible via SSH tunnel (port 9090)
+- **Health monitoring** — a cron watchdog checks every 10 minutes that the containers run, the API answers, the WhatsApp session is alive and Gemini works; it alerts through ntfy.sh, which does not depend on the bot itself (see below)
 
 ## Group message filtering
 
@@ -172,6 +174,43 @@ ssh root@YOUR_VPS_IP "cd /opt/svj-bot && docker compose logs -f --tail=50"
 ssh -L 9090:localhost:9090 root@YOUR_VPS_IP
 # Then open http://localhost:9090 in your browser
 ```
+
+### Health monitoring
+
+`healthcheck.sh` runs from cron every 10 minutes and alerts through
+[ntfy.sh](https://ntfy.sh) when any of these is true:
+
+- either container is not running
+- the Python API does not answer its health endpoint
+- WhatsApp is logged out — a logged-in client never prints a QR code, so a QR
+  in the recent log means the session is gone
+- Gemini is failing — 3 or more errors within 15 minutes, which ignores the odd
+  blip but catches a real outage
+
+It notifies only when the status **changes**, so a long outage sends one message
+instead of one every ten minutes, and recovery is reported too.
+
+Alerts deliberately do not use the bot's own WhatsApp DM: that channel is dead in
+exactly the case that matters most, when the bot is logged out.
+
+Setup on the VPS — pick an unguessable topic name, because ntfy has no accounts
+and anyone who knows a topic can read its messages:
+
+```bash
+printf "NTFY_TOPIC=svj-bot-$(openssl rand -hex 12)\n" > /etc/svj-bot-ntfy.conf
+chmod 600 /etc/svj-bot-ntfy.conf
+```
+
+Then subscribe in the ntfy mobile app, or open `https://ntfy.sh/<your-topic>` in a
+browser. Add the cron entry:
+
+```
+*/10 * * * * /opt/svj-bot/healthcheck.sh > /dev/null 2>&1
+```
+
+Whether the server itself is reachable is monitored separately by an UptimeRobot
+ping check. That is a different question from whether the bot works: the ping
+stayed green throughout a 32-hour WhatsApp logout and a two-day Gemini outage.
 
 ### Restart services
 ```bash
